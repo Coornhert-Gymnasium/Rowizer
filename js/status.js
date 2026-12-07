@@ -2,8 +2,11 @@
  * Wat het scherm zegt over de actualiteit van de gegevens (plan stap R.10, besluit 9).
  * Pure functie: alle invoer komt mee, zodat dit zonder browser te testen is.
  *
- * Op het scherm alleen neutrale tekst; de oorzaak staat als korte code rechtsonder.
+ * Op het scherm alleen neutrale tekst; de oorzaak staat als korte code rechtsonder. Uitzondering:
+ * een token waarvan zeker is dat het verlopen is, want dat lost alleen een mens op.
  */
+
+import {expiredAt, shortDate} from "./tokenCheck.js"
 
 const MINUTE = 60*1000
 export const STALE_WARN = 15*MINUTE
@@ -25,6 +28,20 @@ function time(ms) {
 /** Bewaarde stand op het bord (plan stap R.16), nog niet ververst en (nog) zonder fout. */
 function restoredNote(restoredAt) {
     return {level: "info", text: "Bewaarde stand van " + time(restoredAt) + " – wordt bijgewerkt"}
+}
+
+/**
+ * Tekst bij een fout. Neutraal, behalve bij een echte verbindingsfout en bij een token waarvan
+ * zeker is dat het verlopen is (401 en de bewaarde vervaldatum is voorbij): dan weet de kijker
+ * wat er moet gebeuren.
+ */
+function errorText(error, input, {nameConnection = true} = {}) {
+    let expired = expiredAt(error, input.tokenExpires, input.now)
+    if (expired) {
+        return "Token verlopen op " + shortDate(expired) + " – vraag een nieuw token aan"
+    }
+    let connection = nameConnection && typeof error === "object" && CONNECTION_KINDS.includes(error.kind)
+    return connection ? "Geen verbinding met Zermelo" : NEUTRAL_TEXT
 }
 
 /** Korte code van een fout, bv. "auth 401", "network", "render". */
@@ -52,6 +69,7 @@ export function errorCode(error) {
  * @param input.clockOffset afwijking van de klok van dit scherm, voor het tonen van tijden
  * @param input.restoredAt tijdstip van de bewaarde stand op het bord (plan stap R.16), of null
  * @param input.resting rusttijd (plan stap 3.2): er wordt bewust niet ververst
+ * @param input.tokenExpires bewaarde vervaldatum van het token (epoch ms), of null
  * @return {{bar: null|{level: string, text: string}, boardMessage: string|null, code: string|null,
  *           updated: string|null, absences: "fresh"|"stale"|"hidden", absencesNote: string|null}}
  */
@@ -69,13 +87,12 @@ export function computeStatus(input) {
         // Bewaarde stand van vandaag op het bord (plan stap R.16): die laten staan, met de rode balk.
         if (loadError && input.restoredAt && !noSchoolYear) {
             result.code = errorCode(loadError)
-            let connection = CONNECTION_KINDS.includes(loadError.kind)
-            result.bar = {level: "error", text: (connection ? "Geen verbinding met Zermelo" : NEUTRAL_TEXT) + " – stand van " + time(input.restoredAt)}
+            result.bar = {level: "error", text: errorText(loadError, input) + " – stand van " + time(input.restoredAt)}
             return result
         }
         if (loadError) {
             result.code = errorCode(loadError)
-            result.boardMessage = noSchoolYear ? NO_LESSONS_TEXT : NEUTRAL_TEXT
+            result.boardMessage = noSchoolYear ? NO_LESSONS_TEXT : errorText(loadError, input, {nameConnection: false})
         } else if (input.restoredAt) {
             result.bar = restoredNote(input.restoredAt)
         }
@@ -102,10 +119,8 @@ export function computeStatus(input) {
     }
 
     if (cause && (age > STALE_WARN || restored)) {
-        // alleen bij een echte verbindingsfout noemen we de verbinding; anders neutraal
-        let connection = typeof cause === "object" && CONNECTION_KINDS.includes(cause.kind)
         let shownFrom = lastSuccess || input.restoredAt
-        let text = (connection ? "Geen verbinding met Zermelo" : NEUTRAL_TEXT) + (shownFrom ? " – stand van " + time(shownFrom) : "")
+        let text = errorText(cause, input) + (shownFrom ? " – stand van " + time(shownFrom) : "")
         result.bar = {level: age > STALE_ERROR || restored ? "error" : "warn", text}
     } else if (restored) {
         // nog geen eigen ronde, maar ook geen fout: zeggen dat dit een bewaarde stand is

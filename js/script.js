@@ -12,7 +12,7 @@ import {VERSION} from "./version.js";
 import DayRollover from "./dayRollover.js";
 import Scheduler from "./scheduler.js";
 import {computeStatus} from "./status.js";
-import {checkToken, tokenNote} from "./tokenCheck.js";
+import {checkToken, tokenNote, saveTokenExpiry, loadTokenExpiry} from "./tokenCheck.js";
 import {readSettings, rememberToken, urlWithoutToken} from "./settings.js";
 import {missingSettings, showSetupScreen} from "./setupScreen.js";
 import {installErrorHandlers, showDebugPanel} from "./debugPanel.js";
@@ -193,6 +193,8 @@ window.rowizerScheduler = scheduler
 
 let absences_allowed = true
 let token_info = null
+// Laatst bekende vervaldatum van dit token: bij een 401 weet het bord dan nog of het verlopen is.
+let token_expires = loadTokenExpiry(local_storage, params.get("token"))
 
 // Laat op het scherm zien hoe actueel de gegevens zijn (besluit 9: neutrale tekst, de oorzaak
 // als korte code rechtsonder).
@@ -208,6 +210,7 @@ let updateStatus = function(){
         clockOffset: clockOffset(),
         // alleen als de laatste ronde slaagde: een storing blijft ook in rusttijd zichtbaar
         restoredAt: restored_at,
+        tokenExpires: token_expires,
         resting: resting() && scheduler.task("changes")?.failures === 0 && !!scheduler.task("changes")?.lastSuccess,
     })
 
@@ -382,6 +385,10 @@ connector.waitUntilReady().then(()=>{
     // Zelfcontrole van het token (plan stap R.12): eens per dag, na een fout over een uur opnieuw.
     scheduler.add("token", async ()=>{
         token_info = await checkToken(zapi.session)
+        if(token_info){
+            token_expires = token_info.expires
+            saveTokenExpiry(local_storage, params.get("token"), token_info)
+        }
         return true
     }, {interval: 24*60*60*1000, retryInterval: 60*60*1000})
 

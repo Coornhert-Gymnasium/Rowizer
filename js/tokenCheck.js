@@ -43,6 +43,68 @@ export function tokenNote(result) {
     if (!result || !result.expiresSoon) {
         return null
     }
-    let d = new Date(result.expires)
-    return "token " + d.getDate() + "-" + (d.getMonth() + 1) + "-" + d.getFullYear()
+    return "token " + shortDate(result.expires)
+}
+
+const EXPIRY_KEY = "rowizerTokenExpiry"
+
+/**
+ * Korte vingerafdruk van het token (FNV-1a, 32 bit), zodat een bewaarde vervaldatum alleen geldt
+ * voor het token waar hij bij hoort. Het token zelf komt niet in de opslag.
+ */
+export function tokenFingerprint(token) {
+    let h = 0x811c9dc5
+    for (let i = 0; i < String(token).length; i++) {
+        h ^= String(token).charCodeAt(i)
+        h = Math.imul(h, 0x01000193) >>> 0
+    }
+    return h.toString(16)
+}
+
+/**
+ * Vervaldatum bewaren, zodat het bord die nog weet als het token verlopen is: dan geeft
+ * tokens/~current zelf ook 401 en is de datum niet meer op te vragen.
+ */
+export function saveTokenExpiry(storage, token, result) {
+    if (!storage || !result) {
+        return
+    }
+    try {
+        storage.setItem(EXPIRY_KEY, JSON.stringify({fp: tokenFingerprint(token), expires: result.expires}))
+    } catch (e) {
+        // geen opslag: dan alleen geen datum bij een 401
+    }
+}
+
+/** De bewaarde vervaldatum van dit token (epoch ms), of null. */
+export function loadTokenExpiry(storage, token) {
+    if (!storage) {
+        return null
+    }
+    try {
+        let saved = JSON.parse(storage.getItem(EXPIRY_KEY))
+        if (saved && saved.fp === tokenFingerprint(token) && Number.isFinite(saved.expires)) {
+            return saved.expires
+        }
+    } catch (e) {
+        // kapotte of geen opslag
+    }
+    return null
+}
+
+/**
+ * Is het token verlopen? Alleen zeker bij een 401 én een bewaarde vervaldatum die voorbij is.
+ * @return epoch ms van de vervaldatum, of null
+ */
+export function expiredAt(error, expires, now = Date.now()) {
+    if (!error || typeof error !== "object" || error.kind !== "auth" || !expires || expires > now) {
+        return null
+    }
+    return expires
+}
+
+/** "13-9-2030" */
+export function shortDate(ms) {
+    let d = new Date(ms)
+    return d.getDate() + "-" + (d.getMonth() + 1) + "-" + d.getFullYear()
 }

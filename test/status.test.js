@@ -96,3 +96,23 @@ test("afwezigen: na 30 min grijs met stand, na 2 uur verbergen", () => {
     assert.equal(stale.absencesNote, "(stand van 10:35)")
     assert.equal(status({now: t1035 + 121*MINUTE, changes: {lastSuccess: t1035 + 121*MINUTE}}).absences, "hidden")
 })
+
+test("token zeker verlopen (401, bewaarde datum voorbij): zeggen wat er moet gebeuren", () => {
+    let auth = errorForStatus(401, {endpoint: "appointments"})
+    let expired = new Date(2026, 8, 20, 23, 59).getTime()
+    let s = status({now: t1035 + 20*MINUTE, health: {state: "down", lastError: auth}, changesFailure: auth, tokenExpires: expired})
+    assert.equal(s.bar.text, "Token verlopen op 20-9-2026 – vraag een nieuw token aan – stand van 10:35")
+    assert.equal(s.code, "auth 401")
+})
+
+test("token verlopen bij het opstarten: melding op het bord", () => {
+    let auth = errorForStatus(401, {endpoint: "branchesofschools"})
+    let s = status({isReady: false, loadError: auth, changes: undefined, tokenExpires: t1035 - 60*MINUTE})
+    assert.equal(s.boardMessage, "Token verlopen op 23-9-2026 – vraag een nieuw token aan")
+})
+
+test("401 maar datum nog niet voorbij (ingetrokken): neutraal", () => {
+    let auth = errorForStatus(401, {endpoint: "appointments"})
+    let s = status({isReady: false, loadError: auth, changes: undefined, tokenExpires: t1035 + 365*24*60*MINUTE})
+    assert.equal(s.boardMessage, NEUTRAL_TEXT)
+})

@@ -2,7 +2,7 @@ import "./helpers/tz.js"
 import "./helpers/quiet.js"
 import test from "node:test"
 import assert from "node:assert/strict"
-import {checkToken, tokenNote} from "../js/tokenCheck.js"
+import {checkToken, tokenNote, saveTokenExpiry, loadTokenExpiry, expiredAt} from "../js/tokenCheck.js"
 import {errorForStatus} from "../js/zermelo/utils/errors.js"
 import diagnostics from "../js/diagnostics.js"
 
@@ -57,4 +57,41 @@ test("verlopen token (daysLeft negatief) telt ook als 'binnenkort'", async () =>
     let result = await checkToken(session([{user: "x", expires: (now - 2*DAY)/1000}]), now)
     assert.equal(result.expiresSoon, true)
     assert.ok(result.daysLeft < 0)
+})
+
+function memoryStorage() {
+    let data = {}
+    return {
+        getItem: k => (k in data ? data[k] : null),
+        setItem: (k, v) => { data[k] = String(v) },
+        data,
+    }
+}
+
+test("vervaldatum bewaren en teruglezen, zonder het token zelf", () => {
+    let storage = memoryStorage()
+    saveTokenExpiry(storage, "geheimtoken123", {user: "x", expires: 1915567199000})
+    assert.equal(loadTokenExpiry(storage, "geheimtoken123"), 1915567199000)
+    assert.equal(JSON.stringify(storage.data).includes("geheimtoken123"), false)
+})
+
+test("bewaarde vervaldatum geldt niet voor een ander token", () => {
+    let storage = memoryStorage()
+    saveTokenExpiry(storage, "oud", {user: "x", expires: 1915567199000})
+    assert.equal(loadTokenExpiry(storage, "nieuw"), null)
+})
+
+test("geen of kapotte opslag: null", () => {
+    assert.equal(loadTokenExpiry(null, "x"), null)
+    let storage = memoryStorage()
+    storage.setItem("rowizerTokenExpiry", "{kapot")
+    assert.equal(loadTokenExpiry(storage, "x"), null)
+})
+
+test("verlopen alleen bij 401 en een datum die voorbij is", () => {
+    let past = now - DAY
+    assert.equal(expiredAt(errorForStatus(401), past, now), past)
+    assert.equal(expiredAt(errorForStatus(401), now + DAY, now), null, "ingetrokken, niet verlopen")
+    assert.equal(expiredAt(errorForStatus(401), null, now), null, "datum onbekend")
+    assert.equal(expiredAt(errorForStatus(503), past, now), null)
 })

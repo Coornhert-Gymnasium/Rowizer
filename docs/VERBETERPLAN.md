@@ -385,6 +385,11 @@ Ontwerpprincipes voor alle stappen:
 - Verloopt het token binnen 30 dagen: korte code `token <datum>` in de regel rechtsonder en
   de volledige melding in het diagnosepaneel (besluit 9: geen technische tekst op het scherm).
 - Leg de gebruikersnaam en vervaldatum vast voor de diagnose van R.13.
+- De vervaldatum blijft bewaard in de browser (`rowizerTokenExpiry`, met een vingerafdruk van het
+  token, niet het token zelf). Geeft Zermelo later 401 en is die datum voorbij, dan zegt het bord
+  "Token verlopen op <datum> – vraag een nieuw token aan" in plaats van de neutrale tekst: een
+  verlopen token kan zijn eigen vervaldatum niet meer opvragen, en dit lost alleen een mens op.
+  Bij een 401 vóór de datum (ingetrokken token) blijft de tekst neutraal.
 
 **R.13 Token niet naar de webhost, en diagnose op afstand (R14, R18, R16)**
 - Lees de instellingen ook uit het fragment (`#portal=...&token=...`); het fragment gaat nooit
