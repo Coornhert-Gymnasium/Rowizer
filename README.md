@@ -96,6 +96,52 @@ WantedBy=graphical-session.target
 - Set the time zone to Europe/Amsterdam (`timedatectl set-timezone Europe/Amsterdam`) and keep NTP on. A Pi has no battery-backed clock: until NTP succeeds the clock is wrong. Rowizer compares its clock with the web server and uses the server time if they differ more than 2 minutes.
 - Turn off screen blanking (for example `xset s off -dpms`, or in `raspi-config` → Display Options → Screen Blanking).
 
+### Push notifications when something is wrong (optional)
+`scripts/pi-watch.sh` runs on the Pi next to the browser and sends a push notification through [ntfy](https://ntfy.sh) when:
+- the token expires within 30, 7 or 1 day(s), or is expired or rejected (401);
+- Zermelo cannot be reached for a few rounds in a row (and again when it is back);
+- the browser with the board is not running (and again when it is back).
+
+Each problem is reported once; a notification that could not be sent is retried in the next round. Only `curl` is needed. The token is never sent to ntfy, and only a checksum of it is stored on the Pi.
+
+1. Install the ntfy app on your phone and subscribe to a topic with a long name nobody can guess, such as `rowizer-<school>-<random letters>`. On ntfy.sh anyone who knows the name can read and send messages on that topic, so treat the name as a password. For a protected topic, set `NTFY_TOKEN` (ntfy.sh plan or your own ntfy server, then also `NTFY_SERVER`).
+2. Copy the script to the Pi, for example to `~/rowizer/pi-watch.sh`, and make it executable (`chmod +x`).
+3. Create `~/.config/rowizer/watch.env` and make it readable only by you (`chmod 600`), because it holds the token:
+   ```sh
+   PORTAL=myschool
+   TOKEN=the-same-token-as-in-the-kiosk-url
+   NTFY_TOPIC=rowizer-myschool-k7q2x9wd
+   BOARD_NAME=hal            # optional, shown in the notifications
+   ```
+   After replacing the token, also update it here.
+4. Test: `~/rowizer/pi-watch.sh --test` should put a notification on your phone. `DRY_RUN=1 ~/rowizer/pi-watch.sh` shows what would be sent without sending it.
+5. Run it every half hour between 6:00 and 22:00 with a systemd user timer:
+
+   `~/.config/systemd/user/rowizer-watch.service`
+   ```ini
+   [Unit]
+   Description=Rowizer watcher (ntfy)
+
+   [Service]
+   Type=oneshot
+   ExecStart=%h/rowizer/pi-watch.sh
+   ```
+   `~/.config/systemd/user/rowizer-watch.timer`
+   ```ini
+   [Unit]
+   Description=Run the Rowizer watcher every half hour
+
+   [Timer]
+   OnCalendar=*-*-* 06..21:00,30:00
+   Persistent=true
+
+   [Install]
+   WantedBy=timers.target
+   ```
+   Then `systemctl --user daemon-reload && systemctl --user enable --now rowizer-watch.timer`. Check with `systemctl --user list-timers` and `journalctl --user -u rowizer-watch`.
+
+If the browser is started differently, set `BROWSER_PATTERN` in `watch.env` (default `chrom(e|ium).*--kiosk`, matched with `pgrep -f`). Other settings are described at the top of the script.
+
 ## Development
 There is no build step: the page loads the ES modules in `js/` directly.
 
